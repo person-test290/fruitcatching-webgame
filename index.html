@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Catch the Fruits</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<style>
+body {
+    margin:0;
+    font-family:sans-serif;
+    background-color:#87ceeb;
+    overflow:hidden;
+    display:flex;
+    justify-content:center;
+    align-items:center;
+    height:100vh;
+}
+canvas { display:block; background-color:#f0f0f0; border:3px solid #333; }
+
+/* Pages */
+.page { position:absolute; top:0; left:0; width:100%; height:100%; display:flex; flex-direction:column; justify-content:center; align-items:center; background: rgba(135,206,235,0.95); }
+.page h1 { font-size:48px; margin-bottom:20px; color:darkgreen; text-align:center; }
+.page input { margin:10px; padding:10px; font-size:18px; border-radius:8px; border:none; width:60%; max-width:300px; }
+.page button { margin:10px; padding:12px 25px; font-size:20px; border:none; border-radius:10px; cursor:pointer; }
+.page a { margin-top:15px; font-size:16px; text-decoration:underline; color:blue; cursor:pointer; }
+
+/* TikTok button */
+.tiktok-btn { position:absolute; bottom:20px; right:20px; background-color:#1DA1F2; color:white; font-size:18px; padding:10px 15px; border-radius:8px; }
+
+/* Tutorial popup */
+.tutorial-popup { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); background:white; padding:20px; border-radius:10px; display:none; z-index:20; max-width:80%; text-align:center; }
+.close-popup { margin-top:15px; padding:10px 20px; border:none; background:red; color:white; border-radius:8px; cursor:pointer; }
+</style>
+</head>
+<body>
+
+<!-- Sign Up Page -->
+<div class="page" id="signupPage">
+    <h1>Sign Up</h1>
+    <input type="text" id="signupUsername" placeholder="Username">
+    <input type="password" id="signupPassword" placeholder="Password">
+    <button id="createAccountBtn">Create Account</button>
+    <a id="gotoLogin">Log into an existing account</a>
+</div>
+
+<!-- Login Page -->
+<div class="page" id="loginPage" style="display:none;">
+    <h1>Login</h1>
+    <input type="text" id="loginUsername" placeholder="Username">
+    <input type="password" id="loginPassword" placeholder="Password">
+    <button id="loginBtn">Login</button>
+    <a id="gotoSignup">Create a new account</a>
+</div>
+
+<!-- Game Menu -->
+<div class="page" id="menu" style="display:none;">
+    <h1>Catch the Fruits</h1>
+    <div id="highScoreMenu" style="font-size:24px;margin-bottom:20px;">High Score: 0</div>
+    <button class="play-btn" id="playBtn">Play</button>
+    <button class="tutorial-btn" id="tutorialBtn">Tutorial</button>
+    <a href="https://www.tiktok.com/@unknownisaboy" target="_blank" class="tiktok-btn">Follow my TikTok :)</a>
+</div>
+
+<!-- Tutorial Popup -->
+<div class="tutorial-popup" id="tutorialPopup">
+    <h2>Tutorial</h2>
+    <p>Move the basket left and right using your finger. Catch the falling fruits to score points. Don't miss any fruit or the game is over!</p>
+    <button class="close-popup" id="closeTutorial">Close</button>
+</div>
+
+<!-- Canvas -->
+<canvas id="gameCanvas" style="display:none;"></canvas>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+function resizeCanvas(){ canvas.width=window.innerWidth; canvas.height=window.innerHeight; }
+resizeCanvas();
+window.addEventListener('resize',resizeCanvas);
+
+// --- Account System ---
+let currentUser = localStorage.getItem('catchFruitsLoggedIn') || null;
+let accounts = JSON.parse(localStorage.getItem('catchFruitsAccounts')) || {};
+
+function saveAccounts(){ localStorage.setItem('catchFruitsAccounts',JSON.stringify(accounts)); }
+function saveCurrentUser(){ if(currentUser) localStorage.setItem('catchFruitsLoggedIn',currentUser); else localStorage.removeItem('catchFruitsLoggedIn'); }
+
+const signupPage = document.getElementById('signupPage');
+const loginPage = document.getElementById('loginPage');
+const menu = document.getElementById('menu');
+const tutorialPopup = document.getElementById('tutorialPopup');
+const highScoreMenu = document.getElementById('highScoreMenu');
+
+// switch pages
+document.getElementById('gotoLogin').onclick = ()=>{signupPage.style.display='none'; loginPage.style.display='flex';};
+document.getElementById('gotoSignup').onclick = ()=>{loginPage.style.display='none'; signupPage.style.display='flex';};
+
+// create account
+document.getElementById('createAccountBtn').onclick = ()=>{
+    let u=document.getElementById('signupUsername').value.trim();
+    let p=document.getElementById('signupPassword').value;
+    if(!u||!p){alert('Enter both username and password'); return;}
+    if(accounts[u]){alert('Username already exists'); return;}
+    accounts[u]={password:p, highScore:0};
+    saveAccounts();
+    currentUser=u;
+    saveCurrentUser();
+    showMenu();
+}
+
+// login
+document.getElementById('loginBtn').onclick = ()=>{
+    let u=document.getElementById('loginUsername').value.trim();
+    let p=document.getElementById('loginPassword').value;
+    if(accounts[u] && accounts[u].password===p){
+        currentUser=u;
+        saveCurrentUser();
+        showMenu();
+    }else{alert('Invalid username or password');}
+}
+
+function showMenu(){
+    signupPage.style.display='none';
+    loginPage.style.display='none';
+    menu.style.display='flex';
+    canvas.style.display='block';
+    highScoreMenu.innerText = "High Score: " + accounts[currentUser].highScore;
+    resetGame();
+}
+
+// --- Game Variables ---
+let basket={ width:canvas.width*0.2, height:canvas.height*0.03, x:canvas.width/2 - (canvas.width*0.1), y:canvas.height - (canvas.height*0.05), speed:10 };
+let fruit={ width:canvas.width*0.05, height:canvas.width*0.05, x:Math.random()*(canvas.width-100), y:0, speed:5 };
+let score=0;
+let gameOver=false;
+let fruitsCaught=0;
+
+// --- Controls ---
+canvas.addEventListener('touchmove', e=>{ e.preventDefault(); if(!gameOver){ let t=e.touches[0]; basket.x=t.clientX-basket.width/2; if(basket.x<0)basket.x=0; if(basket.x+basket.width>canvas.width)basket.x=canvas.width-basket.width; }},{passive:false});
+document.addEventListener('keydown',e=>{ if(!gameOver){ if(e.key==='ArrowLeft') basket.x-=basket.speed; if(e.key==='ArrowRight') basket.x+=basket.speed; if(basket.x<0)basket.x=0; if(basket.x+basket.width>canvas.width)basket.x=canvas.width-basket.width; }});
+
+// --- Tutorial ---
+document.getElementById('tutorialBtn').onclick = ()=>{tutorialPopup.style.display='block';};
+document.getElementById('closeTutorial').onclick = ()=>{tutorialPopup.style.display='none';};
+
+// --- Game Logic ---
+function resetFruit(){ fruit.x=Math.random()*(canvas.width-fruit.width); fruit.y=0; fruit.speed=4+Math.random()*3+Math.floor(fruitsCaught/10)*0.5; }
+function resetGame(){ score=0; fruitsCaught=0; gameOver=false; basket.x=canvas.width/2-basket.width/2; resetFruit(); }
+function update(){
+    if(gameOver) return;
+    fruit.y+=fruit.speed;
+    if(fruit.y+fruit.height>basket.y && fruit.x+fruit.width>basket.x && fruit.x<basket.x+basket.width){
+        score++; fruitsCaught++; resetFruit();
+    }
+    if(fruit.y>canvas.height){
+        gameOver=true;
+        if(score>accounts[currentUser].highScore){ accounts[currentUser].highScore=score; saveAccounts(); }
+        setTimeout(()=>{menu.style.display='flex'; highScoreMenu.innerText="High Score: "+accounts[currentUser].highScore;},1000);
+    }
+}
+function draw(){
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    ctx.fillStyle='brown';
+    ctx.fillRect(basket.x,basket.y,basket.width,basket.height);
+    ctx.fillStyle='red';
+    ctx.beginPath(); ctx.arc(fruit.x+fruit.width/2,fruit.y+fruit.height/2,fruit.width/2,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle='black';
+    ctx.font=`${Math.floor(canvas.width*0.05)}px Arial`;
+    ctx.fillText('Score: '+score,10,40);
+    ctx.fillText('High: '+accounts[currentUser]?.highScore||0,canvas.width- canvas.width*0.3,40);
+    if(gameOver){ ctx.fillStyle='black'; ctx.font=`${Math.floor(canvas.width*0.1)}px Arial`; ctx.fillText('Game Over!',canvas.width/2-canvas.width*0.25,canvas.height/2);}
+}
+function gameLoop(){ update(); draw(); requestAnimationFrame(gameLoop); }
+
+// --- Auto Login if previously logged in ---
+if(currentUser && accounts[currentUser]){ showMenu(); }
+
+gameLoop();
+</script>
+</body>
+</html>
